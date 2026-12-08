@@ -19,15 +19,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK and licenses
+        run: |
+          set -e
+          export ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+
+          mkdir -p "$ANDROID_HOME/licenses"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Extract zip and build APK
         run: |
           set -e
+          rm -rf extracted_project apk_output
           mkdir -p extracted_project
 
-          ZIP_FILE=$(find . -maxdepth 4 -name "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 5 -name "*.zip" | head -n 1)
           if [ -z "$ZIP_FILE" ]; then
             echo "Error: No .zip file found in repository."
             exit 1
@@ -36,7 +45,7 @@ jobs:
           echo "Extracting zip: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d extracted_project
 
-          PROJECT_DIR=$(find extracted_project -maxdepth 5 -name "gradlew" -printf '%h\n' | head -n 1)
+          PROJECT_DIR=$(find extracted_project -maxdepth 6 -name "gradlew" -printf '%h\n' | head -n 1)
           if [ -z "$PROJECT_DIR" ]; then
             echo "Error: gradlew not found inside extracted zip."
             exit 1
@@ -49,16 +58,14 @@ jobs:
           if [ -f gradle.properties ]; then
             sed -i 's/-Xmx[0-9a-zA-Z]*/-Xmx2048m/g' gradle.properties
           else
-            cat << 'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          EOF
+            printf "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n" > gradle.properties
           fi
 
           ./gradlew :app:assembleDebug --stacktrace --no-daemon
 
           mkdir -p "$GITHUB_WORKSPACE/apk_output"
-          find app/build/outputs/apk/debug -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk_output/" \;
+          find . -path "*/build/outputs/apk/debug/*.apk" -exec cp {} "$GITHUB_WORKSPACE/apk_output/" \;
+          ls -lh "$GITHUB_WORKSPACE/apk_output/"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
