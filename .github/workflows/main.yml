@@ -1,4 +1,4 @@
-name: Build Debug APK from ZIP
+name: Build Debug APK
 
 on:
   push:
@@ -45,29 +45,36 @@ jobs:
             yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_PATH" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Unzip Repository Archive and Locate Android Project
+      - name: Locate or Unzip Android Project
         id: locate
         shell: bash
         run: |
-          ZIP_FILE="$(find . -maxdepth 3 -type f -name '*.zip' ! -path './.git/*' | sort | head -n 1)"
-          if [ -z "$ZIP_FILE" ]; then
-            echo "No .zip archive found in repository"
-            exit 1
+          ZIP_FILE="$(find . -type f -iname '*.zip' ! -path './.git/*' ! -path '*/.gradle/*' ! -path '*/build/*' | sort | head -n 1 || true)"
+          SEARCH_ROOT="."
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found archive: $ZIP_FILE"
+            rm -rf extracted_android_project
+            mkdir -p extracted_android_project
+            unzip -q -o "$ZIP_FILE" -d extracted_android_project
+            SEARCH_ROOT="extracted_android_project"
+          else
+            echo "No .zip archive found; checking repository root and subdirectories directly."
           fi
-          echo "Found archive: $ZIP_FILE"
-          rm -rf extracted_android_project
-          mkdir -p extracted_android_project
-          unzip -q -o "$ZIP_FILE" -d extracted_android_project
-          GRADLEW_FILE="$(find extracted_android_project -type f -name 'gradlew' -exec sh -c 'test -d "$(dirname "$1")/app"' _ {} \; -print | sort | head -n 1)"
-          if [ -z "$GRADLEW_FILE" ]; then
-            echo "Could not locate a directory containing both gradlew and app inside $ZIP_FILE"
-            exit 1
+          GRADLEW_FILE="$(find "$SEARCH_ROOT" -type f -name 'gradlew' ! -path './.git/*' -exec sh -c 'test -d "$(dirname "$1")/app"' _ {} \; -print | sort | head -n 1 || true)"
+          if [ -n "$GRADLEW_FILE" ]; then
+            PROJECT_DIR="$(dirname "$GRADLEW_FILE")"
+          else
+            SETTINGS_FILE="$(find "$SEARCH_ROOT" -type f \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) ! -path './.git/*' -exec sh -c 'test -d "$(dirname "$1")/app"' _ {} \; -print | sort | head -n 1 || true)"
+            if [ -z "$SETTINGS_FILE" ]; then
+              echo "Could not locate an Android project directory containing app/."
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           fi
-          PROJECT_DIR="$(dirname "$GRADLEW_FILE")"
           echo "Located project directory: $PROJECT_DIR"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Configure gradle.properties Memory Limit
+      - name: Configure gradle.properties and Debug Keystore
         shell: bash
         working-directory: ${{ steps.locate.outputs.project_dir }}
         run: |
@@ -81,13 +88,24 @@ jobs:
           else
             printf '\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n' >> gradle.properties
           fi
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
 
       - name: Build Debug APK
         shell: bash
         working-directory: ${{ steps.locate.outputs.project_dir }}
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          else
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          fi
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
