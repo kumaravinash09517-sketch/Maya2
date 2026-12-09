@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Maya</string>
+    <string name="accessibility_service_label">Maya Automation</string>
+    <string name="accessibility_service_description">Maya को ऐप्स खोलने, बटन दबाने और आपके निर्देशों के अनुसार टेक्स्ट टाइप करने की अनुमति देता है।</string>
+</resources>

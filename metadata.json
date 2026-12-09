@@ -1,0 +1,8 @@
+{
+  "name": "Maya",
+  "description": "Maya AI assistant and Android automation agent with Hindi and English voice control, Gemini reasoning, and Accessibility step execution.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
