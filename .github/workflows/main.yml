@@ -22,12 +22,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept SDK licenses
+      - name: Check preinstalled Android SDK and accept licenses
+        shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK path: $SDK_PATH"
+          if [ ! -d "$SDK_PATH" ]; then
+            echo "::error::Android SDK नहीं मिला: $SDK_PATH"
+            exit 1
+          fi
+          mkdir -p "$SDK_PATH/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_PATH/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_PATH/licenses/android-sdk-preview-license"
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
 
       - name: Locate Android project (folder या zip)
         id: locate
@@ -121,4 +129,4 @@ jobs:
         with:
           name: Maya-debug-apk
           path: apk-output/*.apk
-          if-no-files-found: Maya-debug-apk
+          if-no-files-found: error
